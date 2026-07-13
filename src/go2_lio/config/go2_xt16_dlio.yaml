@@ -1,0 +1,32 @@
+go2_xt16_dlio:
+  ros__parameters:
+    pointcloud_topic: /lidar_points
+    imu_topic: /imu
+
+    base_frame: base_link
+    lidar_frame: hesai_lidar
+    imu_frame: imu
+    odom_frame: dlio_odom
+    map_frame: map
+
+    # Official XT-16 extrinsic from GO2 base_link to Hesai lidar.
+    base_to_lidar:
+      x: 0.171
+      y: 0.0
+      z: 0.0908
+      roll: 0.0
+      pitch: 0.0
+      yaw: 0.0
+
+    # GO2 IMU approximate transform from base_link to imu.
+    base_to_imu:
+      x: -0.02557
+      y: 0.0
+      z: 0.04232
+      roll: 0.0
+      pitch: 0.0
+      yaw: 0.0
+
+    # DLIO requires synchronized LiDAR and IMU timestamps.
+    # First test can use rough values, but final mapping needs careful checking.
+    require_time_sync: true
