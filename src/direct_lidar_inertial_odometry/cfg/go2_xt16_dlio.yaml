@@ -2,7 +2,8 @@
 # GO2 + Hesai XT-16 DLIO configuration
 #
 # This file is a GO2-specific copy of cfg/dlio.yaml.
-# Do not edit the upstream default dlio.yaml for GO2 experiments.
+# Default GO2 XT-16 DLIO calibration uses lidar yaw +90 deg.
+# The original yaw=0 version is kept as go2_xt16_dlio_yaw0_backup.yaml.
 ###########################################################
 
 /**:
@@ -31,8 +32,10 @@
                                  0.,  1.,  0.,
                                  0.,  0.,  1. ]
 
-    # base_link -> hesai_lidar, official XT-16 mounting transform used by go2_lio.
+    # base_link -> hesai_lidar, translation unchanged, yaw = +90 deg.
+    # Matrix is row-major 3x3 and must match go2_xt16_dlio.launch.py
+    # xt16_yaw default 1.5708.
     extrinsics/baselink2lidar/t: [ 0.171, 0.0, 0.0908 ]
-    extrinsics/baselink2lidar/R: [ 1.,  0.,  0.,
-                                   0.,  1.,  0.,
-                                   0.,  0.,  1. ]
+    extrinsics/baselink2lidar/R: [ 0.0, -1.0, 0.0,
+                                   1.0,  0.0, 0.0,
+                                   0.0,  0.0, 1.0 ]

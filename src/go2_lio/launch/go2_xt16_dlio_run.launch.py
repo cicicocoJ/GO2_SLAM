@@ -22,7 +22,7 @@ def generate_launch_description():
     rviz_config = LaunchConfiguration("rviz_config")
     pointcloud_topic = LaunchConfiguration("pointcloud_topic")
     imu_topic = LaunchConfiguration("imu_topic")
-    dlio_config = LaunchConfiguration("dlio_config")
+    dlio_config_file = LaunchConfiguration("dlio_config_file")
     dlio_params_config = LaunchConfiguration("dlio_params_config")
 
     inputs_launch = IncludeLaunchDescription(
@@ -39,6 +39,9 @@ def generate_launch_description():
         condition=IfCondition(start_inputs),
     )
 
+    # Default GO2 XT-16 DLIO config uses +90 deg lidar yaw calibration.
+    # This must match go2_xt16_dlio.launch.py xt16_yaw default.
+    #
     # The official DLIO ROS 2 launch currently hardcodes cfg/dlio.yaml and
     # cfg/params.yaml. This wrapper starts the same official DLIO executables
     # directly so GO2 can use copied GO2-specific config files without editing
@@ -49,9 +52,10 @@ def generate_launch_description():
     dlio_odom_node = Node(
         package="direct_lidar_inertial_odometry",
         executable="dlio_odom_node",
+        name="dlio_odom_node",
         output="screen",
         condition=IfCondition(start_dlio),
-        parameters=[dlio_config, dlio_params_config],
+        parameters=[dlio_config_file, dlio_params_config],
         remappings=[
             ("pointcloud", pointcloud_topic),
             ("imu", imu_topic),
@@ -67,11 +71,14 @@ def generate_launch_description():
     dlio_map_node = Node(
         package="direct_lidar_inertial_odometry",
         executable="dlio_map_node",
+        name="dlio_map_node",
         output="screen",
         condition=IfCondition(start_dlio),
-        parameters=[dlio_config, dlio_params_config],
+        parameters=[dlio_config_file, dlio_params_config],
         remappings=[
-            ("keyframes", "dlio/odom_node/pointcloud/keyframe"),
+            ("keyframes", "/dlio/odom_node/pointcloud/keyframe"),
+            ("map", "/map"),
+            ("save_pcd", "/save_pcd"),
         ],
     )
 
@@ -111,12 +118,13 @@ def generate_launch_description():
         DeclareLaunchArgument("pointcloud_topic", default_value="/lidar_points"),
         DeclareLaunchArgument("imu_topic", default_value="/imu"),
         DeclareLaunchArgument(
-            "dlio_config",
+            "dlio_config_file",
             default_value=PathJoinSubstitution([
                 FindPackageShare("direct_lidar_inertial_odometry"),
                 "cfg",
                 "go2_xt16_dlio.yaml",
             ]),
+            description="DLIO config file. Keep consistent with XT-16 static TF yaw.",
         ),
         DeclareLaunchArgument(
             "dlio_params_config",

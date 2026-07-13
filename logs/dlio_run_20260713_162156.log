@@ -1,0 +1,9 @@
+[INFO] [launch]: All log files can be found below /home/ceci/.ros/log/2026-07-13-16-21-56-698263-ceci-434501
+[INFO] [launch]: Default logging verbosity is set to INFO
+[INFO] [dlio_odom_node-1]: process started with pid [434515]
+[INFO] [dlio_map_node-2]: process started with pid [434517]
+[INFO] [rviz2-3]: process started with pid [434519]
+[rviz2-3] Warning: Ignoring XDG_SESSION_TYPE=wayland on Gnome. Use QT_QPA_PLATFORM=wayland to run on Wayland anyway.
+[rviz2-3] [INFO] [1783930916.974353518] [rviz2]: Stereo is NOT SUPPORTED
+[rviz2-3] [INFO] [1783930916.974442209] [rviz2]: OpenGl version: 4.6 (GLSL 4.6)
+[rviz2-3] [INFO] [1783930916.987629008] [rviz2]: Stereo is NOT SUPPORTED

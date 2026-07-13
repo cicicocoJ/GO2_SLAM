@@ -11,8 +11,11 @@ ros2 daemon stop || true
 echo "============================================================"
 echo " Launching GO2 + XT16 + IMU DLIO input stack"
 echo " DLIO itself is NOT started yet."
+echo " Default XT-16 yaw is already calibrated to +90 deg."
+echo " Extra launch arguments can still be passed for testing."
 echo "============================================================"
 
 ros2 launch go2_lio go2_xt16_dlio.launch.py \
   start_lidar:=true \
-  start_dlio:=false
+  start_dlio:=false \
+  "$@"

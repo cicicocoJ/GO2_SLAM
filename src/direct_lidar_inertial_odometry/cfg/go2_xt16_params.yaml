@@ -13,9 +13,18 @@
     frames/lidar: hesai_lidar
     frames/imu: imu
 
+    # dlio_map_node uses this parameter for /map.header.frame_id.
+    # Keep it aligned with RViz Fixed Frame and frames/odom.
+    odom/odom_frame: dlio_odom
+
     map/waitUntilMove: true
     map/dense/filtered: false
     map/sparse/leafSize: 0.25
+
+    # Keep GO2 keyframe thresholds deterministic for low-speed indoor tests.
+    # If adaptive remains true, DLIO can raise threshD to ~1.7-2.8 m at runtime,
+    # preventing keyframe publication during short 1-2 m validation runs.
+    adaptive: false
 
     odom/gravity: 9.80665
     odom/computeTimeOffset: true
@@ -29,8 +38,12 @@
     odom/preprocessing/cropBoxFilter/size: 1.0
     odom/preprocessing/voxelFilter/res: 0.25
 
-    odom/keyframe/threshD: 1.0
-    odom/keyframe/threshR: 45.0
+    # GO2 indoor slow walking mapping needs earlier keyframe publication
+    # for RViz /map updates and short corridor tests.
+    # Upstream defaults are 0.1 m / 1 deg; previous GO2 test values 1.0 m / 45 deg
+    # and 0.35 m / 15 deg were still too conservative for low-speed validation.
+    odom/keyframe/threshD: 0.15
+    odom/keyframe/threshR: 5.0
 
     odom/submap/keyframe/knn: 10
     odom/submap/keyframe/kcv: 10

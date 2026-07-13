@@ -24,6 +24,12 @@ def generate_launch_description():
     publish_go2_odom_tf = LaunchConfiguration("publish_go2_odom_tf")
     publish_go2_odom_msg = LaunchConfiguration("publish_go2_odom_msg")
     start_footprint_tf = LaunchConfiguration("start_footprint_tf")
+    xt16_x = LaunchConfiguration("xt16_x")
+    xt16_y = LaunchConfiguration("xt16_y")
+    xt16_z = LaunchConfiguration("xt16_z")
+    xt16_roll = LaunchConfiguration("xt16_roll")
+    xt16_pitch = LaunchConfiguration("xt16_pitch")
+    xt16_yaw = LaunchConfiguration("xt16_yaw")
 
     driver_launch = IncludeLaunchDescription(
         PythonLaunchDescriptionSource(
@@ -63,18 +69,23 @@ def generate_launch_description():
         executable="static_transform_publisher",
         name="base_to_hesai_lidar_tf",
         arguments=[
-            "--x", "0.171",
-            "--y", "0.0",
-            "--z", "0.0908",
-            "--roll", "0.0",
-            "--pitch", "0.0",
-            "--yaw", "0.0",
+            "--x", xt16_x,
+            "--y", xt16_y,
+            "--z", xt16_z,
+            "--roll", xt16_roll,
+            "--pitch", xt16_pitch,
+            "--yaw", xt16_yaw,
             "--frame-id", "base_link",
             "--child-frame-id", "hesai_lidar",
         ],
         output="screen",
     )
 
+    # GO2 XT-16 DLIO calibrated yaw:
+    # +90 deg is required so that base_link x-axis points to the physical
+    # front of GO2. Do not change this back to 0.0 unless testing raw/official
+    # extrinsics.
+    #
     # lowstate_to_imu publishes base_link -> imu, so no duplicate static TF is
     # created here.
     #
@@ -121,6 +132,19 @@ def generate_launch_description():
             default_value="true",
             description=(
                 "Start XT-16 lidar by calling the existing control script."
+            ),
+        ),
+        DeclareLaunchArgument("xt16_x", default_value="0.171"),
+        DeclareLaunchArgument("xt16_y", default_value="0.0"),
+        DeclareLaunchArgument("xt16_z", default_value="0.0908"),
+        DeclareLaunchArgument("xt16_roll", default_value="0.0"),
+        DeclareLaunchArgument("xt16_pitch", default_value="0.0"),
+        DeclareLaunchArgument(
+            "xt16_yaw",
+            default_value="1.5708",
+            description=(
+                "Corrected XT-16 yaw relative to base_link for GO2 DLIO mode. "
+                "+90 deg makes base_link x point to the dog front."
             ),
         ),
         DeclareLaunchArgument(

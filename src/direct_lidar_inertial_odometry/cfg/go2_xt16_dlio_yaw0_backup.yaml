@@ -1,0 +1,38 @@
+###########################################################
+# GO2 + Hesai XT-16 DLIO configuration
+#
+# This file is a GO2-specific copy of cfg/dlio.yaml.
+# Do not edit the upstream default dlio.yaml for GO2 experiments.
+###########################################################
+
+/**:
+  ros__parameters:
+
+    version: 1.1.1
+
+    adaptive: true
+
+    pointcloud/deskew: true
+    pointcloud/voxelize: true
+
+    imu/calibration: true
+    imu/intrinsics/accel/bias: [ 0.0, 0.0, 0.0 ]
+    imu/intrinsics/accel/sm:   [ 1.,  0.,  0.,
+                                 0.,  1.,  0.,
+                                 0.,  0.,  1. ]
+    imu/intrinsics/gyro/bias: [ 0.0, 0.0, 0.0 ]
+
+    # DLIO source code names these transforms "center of gravity to imu/lidar".
+    # In this GO2 workspace, base_link is used as the robot body/base frame.
+    #
+    # base_link -> imu, from the existing GO2 lowstate_to_imu transform.
+    extrinsics/baselink2imu/t: [ -0.02557, 0.0, 0.04232 ]
+    extrinsics/baselink2imu/R: [ 1.,  0.,  0.,
+                                 0.,  1.,  0.,
+                                 0.,  0.,  1. ]
+
+    # base_link -> hesai_lidar, official XT-16 mounting transform used by go2_lio.
+    extrinsics/baselink2lidar/t: [ 0.171, 0.0, 0.0908 ]
+    extrinsics/baselink2lidar/R: [ 1.,  0.,  0.,
+                                   0.,  1.,  0.,
+                                   0.,  0.,  1. ]

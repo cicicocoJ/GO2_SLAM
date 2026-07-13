@@ -361,7 +361,86 @@ driver.
 Run DLIO only after `check_lio_ready.sh` passes:
 
 ```bash
-ros2 launch go2_lio go2_xt16_dlio_run.launch.py rviz:=false
+ros2 launch go2_lio go2_xt16_dlio_run.launch.py start_inputs:=false start_rviz:=true
+```
+
+## XT-16 yaw calibration
+
+In ROS, `base_link` should follow this convention:
+
+```text
+x: forward
+y: left
+z: up
+```
+
+In RViz:
+
+```text
+red: x
+green: y
+blue: z
+```
+
+If the red x-axis of `base_link` points to the physical left side of the dog
+instead of the dog head/front, the LiDAR/base yaw extrinsic is probably wrong
+by about 90 degrees.
+
+The measured correct XT-16 yaw for GO2 + XT-16 + DLIO is:
+
+```text
+base_link -> hesai_lidar yaw = +1.5708 rad
+```
+
+This correction is required because with yaw=0, RViz showed the `base_link` red
+x-axis pointing to the physical left side of the dog. With yaw=+90 deg, the red
+x-axis points to the GO2 head/front, which matches the ROS convention.
+
+The default DLIO workflow now uses this +90 deg yaw calibration automatically.
+No manual `xt16_yaw:=1.5708` argument is required anymore.
+
+The static TF `base_link -> hesai_lidar` and the DLIO
+`extrinsics/baselink2lidar/R` config must use the same yaw.
+
+Default input launch:
+
+```bash
+cd /home/ceci/unitree-go2-slam-toolbox-main
+bash scripts/launch_go2_xt16_dlio_inputs.sh
+```
+
+Default DLIO + RViz launch:
+
+```bash
+cd /home/ceci/unitree-go2-slam-toolbox-main
+source scripts/env_go2_cyclone.sh
+ros2 launch go2_lio go2_xt16_dlio_run.launch.py start_inputs:=false start_rviz:=true
+```
+
+For testing only, yaw can still be overridden:
+
+```bash
+bash scripts/launch_go2_xt16_dlio_inputs.sh xt16_yaw:=0.0
+bash scripts/launch_go2_xt16_dlio_inputs.sh xt16_yaw:=-1.5708
+```
+
+Manual RViz check:
+
+```text
+Fixed Frame: dlio_odom
+base_link red x-axis should point to the GO2 head/front
+base_link green y-axis should point to the GO2 left side
+base_link blue z-axis should point upward
+RobotModel dog head should face the correct direction
+When the dog walks forward, RViz motion should follow the forward direction
+```
+
+Diagnostic script:
+
+```bash
+cd /home/ceci/unitree-go2-slam-toolbox-main
+source scripts/env_go2_cyclone.sh
+bash src/go2_lio/scripts/check_frame_alignment.sh
 ```
 
 ## DLIO runtime diagnosis

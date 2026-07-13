@@ -456,6 +456,11 @@ void dlio::OdomNode::publishCloud(pcl::PointCloud<PointType>::ConstPtr published
 
 void dlio::OdomNode::publishKeyframe(std::pair<std::pair<Eigen::Vector3f, Eigen::Quaternionf>, pcl::PointCloud<PointType>::ConstPtr> kf, rclcpp::Time timestamp) {
 
+  RCLCPP_INFO_THROTTLE(this->get_logger(), *this->get_clock(), 1000,
+    "DLIO keyframe publish: points=%zu width=%u height=%u stamp=%.6f processed=%d total=%zu",
+    kf.second->points.size(), kf.second->width, kf.second->height, timestamp.seconds(),
+    this->num_processed_keyframes, this->keyframes.size());
+
   // Push back
   geometry_msgs::msg::Pose p;
   p.position.x = kf.first.first[0];
@@ -734,6 +739,11 @@ void dlio::OdomNode::initializeInputTarget() {
   this->keyframe_timestamps.push_back(this->scan_header_stamp);
   this->keyframe_normals.push_back(this->gicp.getSourceCovariances());
   this->keyframe_transformations.push_back(this->T_corr);
+
+  RCLCPP_INFO(this->get_logger(),
+    "DLIO initial keyframe queued: points=%zu width=%u height=%u stamp=%.6f threshD=%.3f threshR=%.3f",
+    this->current_scan->points.size(), this->current_scan->width, this->current_scan->height,
+    this->scan_header_stamp.seconds(), this->keyframe_thresh_dist_, this->keyframe_thresh_rot_);
 
 }
 
@@ -1601,6 +1611,11 @@ void dlio::OdomNode::updateKeyframes() {
     newKeyframe = true;
   }
 
+  RCLCPP_INFO_THROTTLE(this->get_logger(), *this->get_clock(), 1000,
+    "DLIO keyframe check: dd=%.3f theta=%.3f threshD=%.3f threshR=%.3f nearby=%d current_points=%zu keyframes=%zu new=%s",
+    dd, theta_deg, this->keyframe_thresh_dist_, this->keyframe_thresh_rot_, num_nearby,
+    this->current_scan->points.size(), this->keyframes.size(), newKeyframe ? "true" : "false");
+
   if (newKeyframe) {
 
     // update keyframe vector
@@ -1609,6 +1624,10 @@ void dlio::OdomNode::updateKeyframes() {
     this->keyframe_timestamps.push_back(this->scan_header_stamp);
     this->keyframe_normals.push_back(this->gicp.getSourceCovariances());
     this->keyframe_transformations.push_back(this->T_corr);
+    RCLCPP_INFO(this->get_logger(),
+      "DLIO new keyframe queued: dd=%.3f theta=%.3f points=%zu total=%zu stamp=%.6f",
+      dd, theta_deg, this->current_scan->points.size(), this->keyframes.size(),
+      this->scan_header_stamp.seconds());
     lock.unlock();
 
   }

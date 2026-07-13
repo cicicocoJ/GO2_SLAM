@@ -13,6 +13,9 @@
 #include "dlio/map.h"
 #include "dlio/utils.h"
 
+#include <chrono>
+#include <filesystem>
+
 dlio::MapNode::MapNode(): Node("dlio_map_node") {
 
   this->getParams();
@@ -30,6 +33,9 @@ dlio::MapNode::MapNode(): Node("dlio_map_node") {
       std::bind(&dlio::MapNode::savePCD, this, std::placeholders::_1, std::placeholders::_2), rmw_qos_profile_services_default, this->save_pcd_cb_group);
 
   this->dlio_map = std::make_shared<pcl::PointCloud<PointType>>();
+  this->map_publish_timer = this->create_wall_timer(
+      std::chrono::milliseconds(1000),
+      std::bind(&dlio::MapNode::publishMap, this));
 
   pcl::console::setVerbosityLevel(pcl::console::L_ERROR);
 
@@ -60,43 +66,140 @@ void dlio::MapNode::callbackKeyframe(const sensor_msgs::msg::PointCloud2::ConstS
   this->voxelgrid.setInputCloud(keyframe_pcl);
   this->voxelgrid.filter(*keyframe_pcl);
 
-  // save filtered keyframe to map for rviz
-  *this->dlio_map += *keyframe_pcl;
+  std::size_t map_points = 0;
+  {
+    std::lock_guard<std::mutex> lock(this->map_mutex);
+    // save filtered keyframe to map for rviz
+    *this->dlio_map += *keyframe_pcl;
+    map_points = this->dlio_map->points.size();
+  }
 
-  // publish full map
-  if (this->dlio_map->points.size() == this->dlio_map->width * this->dlio_map->height) {
-    sensor_msgs::msg::PointCloud2 map_ros;
-    pcl::toROSMsg(*this->dlio_map, map_ros);
-    map_ros.header.stamp = this->now();
-    map_ros.header.frame_id = this->odom_frame;
-    this->map_pub->publish(map_ros);
-  } 
+  RCLCPP_INFO_THROTTLE(this->get_logger(), *this->get_clock(), 1000,
+    "DLIO map received keyframe: keyframe_points=%zu map_points=%zu frame=%s",
+    keyframe_pcl->points.size(), map_points, this->odom_frame.c_str());
+
+  this->publishMap();
+}
+
+void dlio::MapNode::publishMap() {
+
+  pcl::PointCloud<PointType>::Ptr map_copy = std::make_shared<pcl::PointCloud<PointType>>();
+  {
+    std::lock_guard<std::mutex> lock(this->map_mutex);
+    if (!this->dlio_map || this->dlio_map->points.empty()) {
+      return;
+    }
+    *map_copy = *this->dlio_map;
+  }
+
+  if (map_copy->points.empty()) {
+    return;
+  }
+
+  sensor_msgs::msg::PointCloud2 map_ros;
+  pcl::toROSMsg(*map_copy, map_ros);
+  map_ros.header.stamp = this->now();
+  map_ros.header.frame_id = this->odom_frame;
+  this->map_pub->publish(map_ros);
 }
 
 void dlio::MapNode::savePCD(std::shared_ptr<direct_lidar_inertial_odometry::srv::SavePCD::Request> req,
                             std::shared_ptr<direct_lidar_inertial_odometry::srv::SavePCD::Response> res) {
 
-  pcl::PointCloud<PointType>::Ptr m = std::make_shared<pcl::PointCloud<PointType>>(*this->dlio_map);
+  res->success = false;
 
-  float leaf_size = req->leaf_size;
-  std::string p = req->save_path;
+  try {
+    const float leaf_size = req->leaf_size;
+    const std::string save_path = req->save_path;
 
-  std::cout << std::setprecision(2) << "Saving map to " << p + "/dlio_map.pcd"
-    << " with leaf size " << to_string_with_precision(leaf_size, 2) << "... "; std::cout.flush();
+    RCLCPP_INFO(this->get_logger(),
+      "SavePCD requested: leaf_size=%.4f save_path='%s'",
+      leaf_size, save_path.c_str());
 
-  // voxelize map
-  pcl::VoxelGrid<PointType> vg;
-  vg.setLeafSize(leaf_size, leaf_size, leaf_size);
-  vg.setInputCloud(m);
-  vg.filter(*m);
+    if (leaf_size <= 0.0f) {
+      RCLCPP_ERROR(this->get_logger(),
+        "Cannot save PCD: leaf_size must be > 0, got %.4f", leaf_size);
+      return;
+    }
 
-  // save map
-  int ret = pcl::io::savePCDFileBinary(p + "/dlio_map.pcd", *m);
-  res->success = ret == 0;
+    if (save_path.empty()) {
+      RCLCPP_ERROR(this->get_logger(), "Cannot save PCD: save_path is empty.");
+      return;
+    }
 
-  if (res->success) {
-    std::cout << "done" << std::endl;
-  } else {
-    std::cout << "failed" << std::endl;
+    pcl::PointCloud<PointType>::Ptr map_copy = std::make_shared<pcl::PointCloud<PointType>>();
+    {
+      std::lock_guard<std::mutex> lock(this->map_mutex);
+      if (!this->dlio_map || this->dlio_map->points.empty()) {
+        RCLCPP_ERROR(this->get_logger(), "Cannot save PCD: map cloud is empty.");
+        return;
+      }
+      *map_copy = *this->dlio_map;
+    }
+
+    RCLCPP_INFO(this->get_logger(),
+      "SavePCD input map points: %zu width=%u height=%u",
+      map_copy->points.size(), map_copy->width, map_copy->height);
+
+    namespace fs = std::filesystem;
+    fs::path output_path(save_path);
+
+    if (output_path.extension() != ".pcd") {
+      output_path /= "dlio_map.pcd";
+      RCLCPP_WARN(this->get_logger(),
+        "save_path does not end with .pcd; using legacy output path '%s'.",
+        output_path.string().c_str());
+    }
+
+    const fs::path parent_path = output_path.parent_path();
+    if (!parent_path.empty() && !fs::exists(parent_path)) {
+      RCLCPP_INFO(this->get_logger(),
+        "SavePCD parent directory does not exist. Creating: '%s'",
+        parent_path.string().c_str());
+      fs::create_directories(parent_path);
+    }
+
+    if (!parent_path.empty() && !fs::is_directory(parent_path)) {
+      RCLCPP_ERROR(this->get_logger(),
+        "Cannot save PCD: parent path is not a directory: '%s'",
+        parent_path.string().c_str());
+      return;
+    }
+
+    pcl::PointCloud<PointType>::Ptr filtered_cloud = std::make_shared<pcl::PointCloud<PointType>>();
+    pcl::VoxelGrid<PointType> vg;
+    vg.setLeafSize(leaf_size, leaf_size, leaf_size);
+    vg.setInputCloud(map_copy);
+    vg.filter(*filtered_cloud);
+
+    RCLCPP_INFO(this->get_logger(),
+      "SavePCD filtered map points: %zu width=%u height=%u output='%s'",
+      filtered_cloud->points.size(), filtered_cloud->width, filtered_cloud->height,
+      output_path.string().c_str());
+
+    if (filtered_cloud->points.empty()) {
+      RCLCPP_ERROR(this->get_logger(), "Cannot save PCD: filtered cloud is empty.");
+      return;
+    }
+
+    const int ret = pcl::io::savePCDFileBinary(output_path.string(), *filtered_cloud);
+    if (ret != 0) {
+      RCLCPP_ERROR(this->get_logger(),
+        "Failed to write PCD file '%s'. PCL return code: %d",
+        output_path.string().c_str(), ret);
+      return;
+    }
+
+    RCLCPP_INFO(this->get_logger(),
+      "SavePCD succeeded: wrote %zu points to '%s'",
+      filtered_cloud->points.size(), output_path.string().c_str());
+    res->success = true;
+
+  } catch (const std::exception& e) {
+    RCLCPP_ERROR(this->get_logger(), "SavePCD failed with exception: %s", e.what());
+    res->success = false;
+  } catch (...) {
+    RCLCPP_ERROR(this->get_logger(), "SavePCD failed with unknown exception.");
+    res->success = false;
   }
 }

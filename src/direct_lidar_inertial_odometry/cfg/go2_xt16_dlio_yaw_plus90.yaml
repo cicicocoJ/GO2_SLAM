@@ -1,0 +1,34 @@
+###########################################################
+# GO2 + Hesai XT-16 DLIO configuration: lidar yaw +90 deg
+#
+# Use with:
+#   bash scripts/launch_go2_xt16_dlio_inputs.sh xt16_yaw:=1.5708
+###########################################################
+
+/**:
+  ros__parameters:
+
+    version: 1.1.1
+
+    adaptive: true
+
+    pointcloud/deskew: true
+    pointcloud/voxelize: true
+
+    imu/calibration: true
+    imu/intrinsics/accel/bias: [ 0.0, 0.0, 0.0 ]
+    imu/intrinsics/accel/sm:   [ 1.,  0.,  0.,
+                                 0.,  1.,  0.,
+                                 0.,  0.,  1. ]
+    imu/intrinsics/gyro/bias: [ 0.0, 0.0, 0.0 ]
+
+    extrinsics/baselink2imu/t: [ -0.02557, 0.0, 0.04232 ]
+    extrinsics/baselink2imu/R: [ 1.,  0.,  0.,
+                                 0.,  1.,  0.,
+                                 0.,  0.,  1. ]
+
+    # base_link -> hesai_lidar, yaw = +90 deg, row-major 3x3.
+    extrinsics/baselink2lidar/t: [ 0.171, 0.0, 0.0908 ]
+    extrinsics/baselink2lidar/R: [ 0.0, -1.0, 0.0,
+                                   1.0,  0.0, 0.0,
+                                   0.0,  0.0, 1.0 ]
