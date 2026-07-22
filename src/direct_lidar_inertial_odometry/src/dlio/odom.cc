@@ -13,9 +13,27 @@
 #include "dlio/odom.h"
 #include "dlio/utils.h"
 
+#include <cmath>
 #include <queue>
 
 #include "rclcpp/qos.hpp"
+
+namespace {
+const char * sensorTypeName(dlio::SensorType sensor) {
+  switch (sensor) {
+    case dlio::SensorType::OUSTER:
+      return "OUSTER";
+    case dlio::SensorType::VELODYNE:
+      return "VELODYNE";
+    case dlio::SensorType::HESAI:
+      return "HESAI";
+    case dlio::SensorType::LIVOX:
+      return "LIVOX";
+    default:
+      return "UNKNOWN";
+  }
+}
+}  // namespace
 
 dlio::OdomNode::OdomNode() : Node("dlio_odom_node") {
 
@@ -94,7 +112,7 @@ dlio::OdomNode::OdomNode() : Node("dlio_odom_node") {
 
   this->first_scan_stamp = 0.;
   this->elapsed_time = 0.;
-  this->length_traversed;
+  this->length_traversed = 0.0;
 
   this->convex_hull.setDimension(3);
   this->concave_hull.setDimension(3);
@@ -187,6 +205,7 @@ void dlio::OdomNode::getParams() {
   dlio::declare_param(this, "frames/baselink", this->baselink_frame, "base_link");
   dlio::declare_param(this, "frames/lidar", this->lidar_frame, "lidar");
   dlio::declare_param(this, "frames/imu", this->imu_frame, "imu");
+  dlio::declare_param(this, "frames/publish_sensor_tf", this->publish_sensor_tf_, false);
 
   // Deskew Flag
   dlio::declare_param(this, "pointcloud/deskew", this->deskew_, true);
@@ -399,39 +418,41 @@ void dlio::OdomNode::publishToROS(pcl::PointCloud<PointType>::ConstPtr published
 
   br->sendTransform(transformStamped);
 
-  // transform: baselink to imu
-  transformStamped.header.stamp = this->imu_stamp;
-  transformStamped.header.frame_id = this->baselink_frame;
-  transformStamped.child_frame_id = this->imu_frame;
+  if (this->publish_sensor_tf_) {
+    // transform: baselink to imu
+    transformStamped.header.stamp = this->imu_stamp;
+    transformStamped.header.frame_id = this->baselink_frame;
+    transformStamped.child_frame_id = this->imu_frame;
 
-  transformStamped.transform.translation.x = this->extrinsics.baselink2imu.t[0];
-  transformStamped.transform.translation.y = this->extrinsics.baselink2imu.t[1];
-  transformStamped.transform.translation.z = this->extrinsics.baselink2imu.t[2];
+    transformStamped.transform.translation.x = this->extrinsics.baselink2imu.t[0];
+    transformStamped.transform.translation.y = this->extrinsics.baselink2imu.t[1];
+    transformStamped.transform.translation.z = this->extrinsics.baselink2imu.t[2];
 
-  Eigen::Quaternionf q(this->extrinsics.baselink2imu.R);
-  transformStamped.transform.rotation.w = q.w();
-  transformStamped.transform.rotation.x = q.x();
-  transformStamped.transform.rotation.y = q.y();
-  transformStamped.transform.rotation.z = q.z();
+    Eigen::Quaternionf q(this->extrinsics.baselink2imu.R);
+    transformStamped.transform.rotation.w = q.w();
+    transformStamped.transform.rotation.x = q.x();
+    transformStamped.transform.rotation.y = q.y();
+    transformStamped.transform.rotation.z = q.z();
 
-  br->sendTransform(transformStamped);
+    br->sendTransform(transformStamped);
 
-  // transform: baselink to lidar
-  transformStamped.header.stamp = this->imu_stamp;
-  transformStamped.header.frame_id = this->baselink_frame;
-  transformStamped.child_frame_id = this->lidar_frame;
+    // transform: baselink to lidar
+    transformStamped.header.stamp = this->imu_stamp;
+    transformStamped.header.frame_id = this->baselink_frame;
+    transformStamped.child_frame_id = this->lidar_frame;
 
-  transformStamped.transform.translation.x = this->extrinsics.baselink2lidar.t[0];
-  transformStamped.transform.translation.y = this->extrinsics.baselink2lidar.t[1];
-  transformStamped.transform.translation.z = this->extrinsics.baselink2lidar.t[2];
+    transformStamped.transform.translation.x = this->extrinsics.baselink2lidar.t[0];
+    transformStamped.transform.translation.y = this->extrinsics.baselink2lidar.t[1];
+    transformStamped.transform.translation.z = this->extrinsics.baselink2lidar.t[2];
 
-  Eigen::Quaternionf qq(this->extrinsics.baselink2lidar.R);
-  transformStamped.transform.rotation.w = qq.w();
-  transformStamped.transform.rotation.x = qq.x();
-  transformStamped.transform.rotation.y = qq.y();
-  transformStamped.transform.rotation.z = qq.z();
+    Eigen::Quaternionf qq(this->extrinsics.baselink2lidar.R);
+    transformStamped.transform.rotation.w = qq.w();
+    transformStamped.transform.rotation.x = qq.x();
+    transformStamped.transform.rotation.y = qq.y();
+    transformStamped.transform.rotation.z = qq.z();
 
-  br->sendTransform(transformStamped);
+    br->sendTransform(transformStamped);
+  }
 
 }
 
@@ -787,6 +808,26 @@ void dlio::OdomNode::callbackPointCloud(const sensor_msgs::msg::PointCloud2::Sha
   // Preprocess points
   this->preprocessPoints();
 
+  if (this->prev_scan_stamp > 0.0) {
+    const double scan_header_stamp_secs = rclcpp::Time(this->scan_header_stamp).seconds();
+    this->scan_dt = this->scan_stamp - this->prev_scan_stamp;
+    if (!std::isfinite(this->scan_dt) || this->scan_dt <= 0.0 ||
+        this->scan_dt < 0.05 || this->scan_dt > 0.5)
+    {
+      RCLCPP_WARN_THROTTLE(
+        this->get_logger(),
+        *this->get_clock(),
+        2000,
+        "DLIO LiDAR timestamp anomaly: sensor=%s scan_header_stamp=%.9f "
+        "scan_stamp=%.9f prev_scan_stamp=%.9f scan_dt=%.9f",
+        sensorTypeName(this->sensor),
+        scan_header_stamp_secs,
+        this->scan_stamp,
+        this->prev_scan_stamp,
+        this->scan_dt);
+    }
+  }
+
   if (!this->first_valid_scan) {
     return;
   }
@@ -981,7 +1022,17 @@ void dlio::OdomNode::callbackImu(const sensor_msgs::msg::Imu::SharedPtr imu_raw)
   } else {
 
     double dt = imu_stamp_secs - this->prev_imu_stamp;
-    if (dt == 0) { dt = 1.0/200.0; }
+    if (!std::isfinite(dt) || dt <= 0.0 || dt > 0.1) {
+      RCLCPP_WARN_THROTTLE(
+        this->get_logger(),
+        *this->get_clock(),
+        2000,
+        "DLIO IMU timestamp anomaly: prev_imu_stamp=%.9f imu_stamp=%.9f dt=%.9f",
+        this->prev_imu_stamp,
+        imu_stamp_secs,
+        dt);
+    }
+    if (!std::isfinite(dt) || dt <= 0.0) { dt = 1.0/200.0; }
     this->imu_rates.push_back( 1./dt );
 
     // Apply the calibrated bias to the new IMU measurements
@@ -1385,8 +1436,18 @@ sensor_msgs::msg::Imu::SharedPtr dlio::OdomNode::transformImu(const sensor_msgs:
   static double prev_stamp = imu_stamp_secs;
   double dt = imu_stamp_secs - prev_stamp;
   prev_stamp = imu_stamp_secs;
-  
-  if (dt == 0) { dt = 1.0/200.0; }
+
+  if (!std::isfinite(dt) || dt <= 0.0 || dt > 0.1) {
+    RCLCPP_WARN_THROTTLE(
+      this->get_logger(),
+      *this->get_clock(),
+      2000,
+      "DLIO transformImu timestamp anomaly: prev_stamp=%.9f imu_stamp=%.9f dt=%.9f",
+      prev_stamp - dt,
+      imu_stamp_secs,
+      dt);
+  }
+  if (!std::isfinite(dt) || dt <= 0.0) { dt = 1.0/200.0; }
 
   // Transform angular velocity (will be the same on a rigid body, so just rotate to ROS convention)
   Eigen::Vector3f ang_vel(imu_raw->angular_velocity.x,
@@ -1432,7 +1493,7 @@ void dlio::OdomNode::computeSpaciousness() {
   // compute range of points
   std::vector<float> ds;
 
-  for (int i = 0; i <= this->original_scan->points.size(); i++) {
+  for (std::size_t i = 0; i < this->original_scan->points.size(); i++) {
     float d = std::sqrt(pow(this->original_scan->points[i].x, 2) +
                         pow(this->original_scan->points[i].y, 2));
     ds.push_back(d);

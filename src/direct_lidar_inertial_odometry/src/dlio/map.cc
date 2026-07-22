@@ -14,7 +14,6 @@
 #include "dlio/utils.h"
 
 #include <chrono>
-#include <filesystem>
 
 dlio::MapNode::MapNode(): Node("dlio_map_node") {
 
@@ -47,9 +46,44 @@ void dlio::MapNode::getParams() {
 
   this->declare_parameter<std::string>("odom/odom_frame", "odom");
   this->declare_parameter<double>("map/sparse/leafSize", 0.5);
+  this->declare_parameter<double>("save_pcd/disable_voxel_below", 0.001);
+  this->declare_parameter<bool>("save_pcd/save_original", true);
+  this->declare_parameter<bool>("save_pcd/save_colored", true);
+  this->declare_parameter<std::string>("save_pcd/colored_suffix", "_colored");
+  this->declare_parameter<std::string>("save_pcd/color_mode", "height_rainbow");
+  this->declare_parameter<bool>("save_pcd/use_auto_z_range", true);
+  this->declare_parameter<double>("save_pcd/color_min_z", -0.5);
+  this->declare_parameter<double>("save_pcd/color_max_z", 3.0);
+  this->declare_parameter<double>("save_pcd/auto_z_percentile_low", 1.0);
+  this->declare_parameter<double>("save_pcd/auto_z_percentile_high", 99.0);
+  this->declare_parameter<bool>("save_pcd/binary_compressed", true);
 
   this->get_parameter("odom/odom_frame", this->odom_frame);
   this->get_parameter("map/sparse/leafSize", this->leaf_size_);
+
+  double disable_voxel_below = 0.001;
+  double color_min_z = -0.5;
+  double color_max_z = 3.0;
+  double auto_z_percentile_low = 1.0;
+  double auto_z_percentile_high = 99.0;
+
+  this->get_parameter("save_pcd/disable_voxel_below", disable_voxel_below);
+  this->get_parameter("save_pcd/save_original", this->save_pcd_options_.save_original);
+  this->get_parameter("save_pcd/save_colored", this->save_pcd_options_.save_colored);
+  this->get_parameter("save_pcd/colored_suffix", this->save_pcd_options_.colored_suffix);
+  this->get_parameter("save_pcd/color_mode", this->save_pcd_options_.color_mode);
+  this->get_parameter("save_pcd/use_auto_z_range", this->save_pcd_options_.use_auto_z_range);
+  this->get_parameter("save_pcd/color_min_z", color_min_z);
+  this->get_parameter("save_pcd/color_max_z", color_max_z);
+  this->get_parameter("save_pcd/auto_z_percentile_low", auto_z_percentile_low);
+  this->get_parameter("save_pcd/auto_z_percentile_high", auto_z_percentile_high);
+  this->get_parameter("save_pcd/binary_compressed", this->save_pcd_options_.binary_compressed);
+
+  this->save_pcd_options_.disable_voxel_below = static_cast<float>(disable_voxel_below);
+  this->save_pcd_options_.color_min_z = static_cast<float>(color_min_z);
+  this->save_pcd_options_.color_max_z = static_cast<float>(color_max_z);
+  this->save_pcd_options_.auto_z_percentile_low = static_cast<float>(auto_z_percentile_low);
+  this->save_pcd_options_.auto_z_percentile_high = static_cast<float>(auto_z_percentile_high);
 }
 
 void dlio::MapNode::start() {
@@ -109,97 +143,40 @@ void dlio::MapNode::savePCD(std::shared_ptr<direct_lidar_inertial_odometry::srv:
   res->success = false;
 
   try {
-    const float leaf_size = req->leaf_size;
-    const std::string save_path = req->save_path;
-
-    RCLCPP_INFO(this->get_logger(),
-      "SavePCD requested: leaf_size=%.4f save_path='%s'",
-      leaf_size, save_path.c_str());
-
-    if (leaf_size <= 0.0f) {
-      RCLCPP_ERROR(this->get_logger(),
-        "Cannot save PCD: leaf_size must be > 0, got %.4f", leaf_size);
-      return;
-    }
-
-    if (save_path.empty()) {
-      RCLCPP_ERROR(this->get_logger(), "Cannot save PCD: save_path is empty.");
-      return;
-    }
-
     pcl::PointCloud<PointType>::Ptr map_copy = std::make_shared<pcl::PointCloud<PointType>>();
     {
       std::lock_guard<std::mutex> lock(this->map_mutex);
       if (!this->dlio_map || this->dlio_map->points.empty()) {
-        RCLCPP_ERROR(this->get_logger(), "Cannot save PCD: map cloud is empty.");
+        RCLCPP_ERROR(this->get_logger(), "[SavePCD] failed: raw DLIO map cloud is empty");
         return;
       }
       *map_copy = *this->dlio_map;
     }
 
-    RCLCPP_INFO(this->get_logger(),
-      "SavePCD input map points: %zu width=%u height=%u",
-      map_copy->points.size(), map_copy->width, map_copy->height);
+    RCLCPP_INFO(
+      this->get_logger(),
+      "[SavePCD] raw /map save requested: leaf_size=%.6f save_path='%s' "
+      "save_original=%d save_colored=%d color_mode=%s",
+      req->leaf_size,
+      req->save_path.c_str(),
+      this->save_pcd_options_.save_original,
+      this->save_pcd_options_.save_colored,
+      this->save_pcd_options_.color_mode.c_str());
 
-    namespace fs = std::filesystem;
-    fs::path output_path(save_path);
-
-    if (output_path.extension() != ".pcd") {
-      output_path /= "dlio_map.pcd";
-      RCLCPP_WARN(this->get_logger(),
-        "save_path does not end with .pcd; using legacy output path '%s'.",
-        output_path.string().c_str());
-    }
-
-    const fs::path parent_path = output_path.parent_path();
-    if (!parent_path.empty() && !fs::exists(parent_path)) {
-      RCLCPP_INFO(this->get_logger(),
-        "SavePCD parent directory does not exist. Creating: '%s'",
-        parent_path.string().c_str());
-      fs::create_directories(parent_path);
-    }
-
-    if (!parent_path.empty() && !fs::is_directory(parent_path)) {
-      RCLCPP_ERROR(this->get_logger(),
-        "Cannot save PCD: parent path is not a directory: '%s'",
-        parent_path.string().c_str());
-      return;
-    }
-
-    pcl::PointCloud<PointType>::Ptr filtered_cloud = std::make_shared<pcl::PointCloud<PointType>>();
-    pcl::VoxelGrid<PointType> vg;
-    vg.setLeafSize(leaf_size, leaf_size, leaf_size);
-    vg.setInputCloud(map_copy);
-    vg.filter(*filtered_cloud);
-
-    RCLCPP_INFO(this->get_logger(),
-      "SavePCD filtered map points: %zu width=%u height=%u output='%s'",
-      filtered_cloud->points.size(), filtered_cloud->width, filtered_cloud->height,
-      output_path.string().c_str());
-
-    if (filtered_cloud->points.empty()) {
-      RCLCPP_ERROR(this->get_logger(), "Cannot save PCD: filtered cloud is empty.");
-      return;
-    }
-
-    const int ret = pcl::io::savePCDFileBinary(output_path.string(), *filtered_cloud);
-    if (ret != 0) {
-      RCLCPP_ERROR(this->get_logger(),
-        "Failed to write PCD file '%s'. PCL return code: %d",
-        output_path.string().c_str(), ret);
-      return;
-    }
-
-    RCLCPP_INFO(this->get_logger(),
-      "SavePCD succeeded: wrote %zu points to '%s'",
-      filtered_cloud->points.size(), output_path.string().c_str());
-    res->success = true;
+    const auto result = dlio::pcd_save::savePointCloudPair(
+      *map_copy,
+      req->leaf_size,
+      req->save_path,
+      this->save_pcd_options_,
+      "dlio_map.pcd",
+      this->get_logger());
+    res->success = result.success;
 
   } catch (const std::exception& e) {
-    RCLCPP_ERROR(this->get_logger(), "SavePCD failed with exception: %s", e.what());
+    RCLCPP_ERROR(this->get_logger(), "[SavePCD] failed with exception: %s", e.what());
     res->success = false;
   } catch (...) {
-    RCLCPP_ERROR(this->get_logger(), "SavePCD failed with unknown exception.");
+    RCLCPP_ERROR(this->get_logger(), "[SavePCD] failed with unknown exception.");
     res->success = false;
   }
 }

@@ -85,6 +85,9 @@ install( TARGETS dlio_odom_node dlio_map_node
 install( DIRECTORY cfg launch
          DESTINATION share/${PROJECT_NAME} 
 )
+install( DIRECTORY include/
+         DESTINATION include
+)
 
 add_compile_options(-std=c++14)
 link_directories(${PCL_LIBRARY_DIRS})

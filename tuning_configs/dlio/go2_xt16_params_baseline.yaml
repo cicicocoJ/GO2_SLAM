@@ -1,0 +1,68 @@
+###########################################################
+# GO2 + Hesai XT-16 DLIO runtime parameters
+#
+# This file is a GO2-specific copy of cfg/params.yaml.
+# Do not edit the upstream default params.yaml for GO2 experiments.
+#
+# TUNING CANDIDATE: baseline
+# Purpose: exact copy of the current validated GO2 + XT-16 mainline params.
+###########################################################
+
+/**:
+  ros__parameters:
+    use_sim_time: false
+    frames/odom: dlio_odom
+    frames/baselink: base_link
+    frames/lidar: hesai_lidar
+    frames/imu: imu
+
+    # dlio_map_node uses this parameter for /map.header.frame_id.
+    # Keep it aligned with RViz Fixed Frame and frames/odom.
+    odom/odom_frame: dlio_odom
+
+    map/waitUntilMove: true
+    map/dense/filtered: false
+    map/sparse/leafSize: 0.25
+
+    # Keep GO2 keyframe thresholds deterministic for low-speed indoor tests.
+    # If adaptive remains true, DLIO can raise threshD to ~1.7-2.8 m at runtime,
+    # preventing keyframe publication during short 1-2 m validation runs.
+    adaptive: false
+
+    odom/gravity: 9.80665
+    odom/computeTimeOffset: true
+
+    odom/imu/approximateGravity: false
+    odom/imu/calibration/gyro: true
+    odom/imu/calibration/accel: true
+    odom/imu/calibration/time: 3.0
+    odom/imu/bufferSize: 5000
+
+    odom/preprocessing/cropBoxFilter/size: 1.0
+    odom/preprocessing/voxelFilter/res: 0.05
+
+    # GO2 indoor slow walking mapping needs earlier keyframe publication
+    # for RViz /map updates and short corridor tests.
+    # Upstream defaults are 0.1 m / 1 deg; previous GO2 test values 1.0 m / 45 deg
+    # and 0.35 m / 15 deg were still too conservative for low-speed validation.
+    odom/keyframe/threshD: 0.10
+    odom/keyframe/threshR: 3.0
+
+    odom/submap/keyframe/knn: 10
+    odom/submap/keyframe/kcv: 10
+    odom/submap/keyframe/kcc: 10
+    odom/gicp/minNumPoints: 64
+    odom/gicp/kCorrespondences: 16
+    odom/gicp/maxCorrespondenceDistance: 0.5
+    odom/gicp/maxIterations: 32
+    odom/gicp/transformationEpsilon: 0.01
+    odom/gicp/rotationEpsilon: 0.01
+    odom/gicp/initLambdaFactor: 1e-9
+
+    odom/geo/Kp: 4.5
+    odom/geo/Kv: 11.25
+    odom/geo/Kq: 4.0
+    odom/geo/Kab: 2.25
+    odom/geo/Kgb: 1.0
+    odom/geo/abias_max: 5.0
+    odom/geo/gbias_max: 0.5

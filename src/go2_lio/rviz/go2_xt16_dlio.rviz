@@ -10,7 +10,8 @@ Panels:
         - /RobotModel1
         - /Raw XT-16 /lidar_points1
         - /DLIO Deskewed Cloud1
-        - /DLIO Map1
+        - /DLIO Clean Map1
+        - /DLIO Raw Map /map1
         - /DLIO Path1
         - /DLIO Odometry Arrow1
       Splitter Ratio: 0.5
@@ -105,11 +106,11 @@ Visualization Manager:
       Color: 80; 160; 255
       Color Transformer: Intensity
       Decay Time: 0.3
-      Enabled: false
+      Enabled: true
       Invert Rainbow: false
       Max Color: 255; 255; 255
       Max Intensity: 1024
-      Min Color: 0; 0; 0
+      Min Color: 143; 240; 164
       Min Intensity: 0
       Name: Raw XT-16 /lidar_points
       Position Transformer: XYZ
@@ -126,7 +127,7 @@ Visualization Manager:
         Value: /lidar_points
       Use Fixed Frame: true
       Use rainbow: true
-      Value: false
+      Value: true
     - Alpha: 1
       Autocompute Intensity Bounds: true
       Autocompute Value Bounds:
@@ -143,7 +144,7 @@ Visualization Manager:
       Invert Rainbow: false
       Max Color: 255; 255; 255
       Max Intensity: 1024
-      Min Color: 0; 0; 0
+      Min Color: 220; 138; 221
       Min Intensity: 0
       Name: DLIO Deskewed Cloud
       Position Transformer: XYZ
@@ -161,7 +162,7 @@ Visualization Manager:
       Use Fixed Frame: true
       Use rainbow: true
       Value: true
-    - Alpha: 0.6
+    - Alpha: 1
       Autocompute Intensity Bounds: true
       Autocompute Value Bounds:
         Max Value: 10
@@ -171,7 +172,7 @@ Visualization Manager:
       Channel Name: intensity
       Class: rviz_default_plugins/PointCloud2
       Color: 255; 255; 255
-      Color Transformer: Intensity
+      Color Transformer: AxisColor
       Decay Time: 0
       Enabled: true
       Invert Rainbow: false
@@ -179,11 +180,45 @@ Visualization Manager:
       Max Intensity: 1024
       Min Color: 0; 0; 0
       Min Intensity: 0
-      Name: DLIO Map
+      Name: DLIO Clean Map
       Position Transformer: XYZ
       Queue Size: 10
       Selectable: true
-      Size (Pixels): 1
+      Size (Pixels): 2
+      Size (m): 0.04
+      Style: Points
+      Topic:
+        Depth: 5
+        Durability Policy: Volatile
+        History Policy: Keep Last
+        Reliability Policy: Best Effort
+        Value: /map_clean
+      Use Fixed Frame: true
+      Use rainbow: true
+      Value: true
+    - Alpha: 0.35
+      Autocompute Intensity Bounds: true
+      Autocompute Value Bounds:
+        Max Value: 10
+        Min Value: -10
+        Value: true
+      Axis: Z
+      Channel Name: intensity
+      Class: rviz_default_plugins/PointCloud2
+      Color: 255; 255; 255
+      Color Transformer: AxisColor
+      Decay Time: 0
+      Enabled: true
+      Invert Rainbow: false
+      Max Color: 255; 255; 255
+      Max Intensity: 1024
+      Min Color: 0; 0; 0
+      Min Intensity: 0
+      Name: DLIO Raw Map /map
+      Position Transformer: XYZ
+      Queue Size: 10
+      Selectable: true
+      Size (Pixels): 2
       Size (m): 0.03
       Style: Points
       Topic:

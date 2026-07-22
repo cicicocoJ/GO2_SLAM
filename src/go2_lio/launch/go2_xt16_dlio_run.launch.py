@@ -18,12 +18,34 @@ def generate_launch_description():
 
     start_inputs = LaunchConfiguration("start_inputs")
     start_dlio = LaunchConfiguration("start_dlio")
+    start_map_filter = LaunchConfiguration("start_map_filter")
     start_rviz = LaunchConfiguration("start_rviz")
     rviz_config = LaunchConfiguration("rviz_config")
     pointcloud_topic = LaunchConfiguration("pointcloud_topic")
     imu_topic = LaunchConfiguration("imu_topic")
     dlio_config_file = LaunchConfiguration("dlio_config_file")
     dlio_params_config = LaunchConfiguration("dlio_params_config")
+    map_filter_enable_xy = LaunchConfiguration("map_filter_enable_xy")
+    map_filter_min_x = LaunchConfiguration("map_filter_min_x")
+    map_filter_max_x = LaunchConfiguration("map_filter_max_x")
+    map_filter_min_y = LaunchConfiguration("map_filter_min_y")
+    map_filter_max_y = LaunchConfiguration("map_filter_max_y")
+    map_filter_enable_robot_update_window = LaunchConfiguration(
+        "map_filter_enable_robot_update_window"
+    )
+    map_filter_robot_pose_topic = LaunchConfiguration("map_filter_robot_pose_topic")
+    map_filter_robot_update_radius = LaunchConfiguration("map_filter_robot_update_radius")
+    map_filter_robot_update_min_z = LaunchConfiguration("map_filter_robot_update_min_z")
+    map_filter_robot_update_max_z = LaunchConfiguration("map_filter_robot_update_max_z")
+    map_filter_preserve_accumulated_map = LaunchConfiguration(
+        "map_filter_preserve_accumulated_map"
+    )
+    map_filter_accumulated_voxel_leaf = LaunchConfiguration(
+        "map_filter_accumulated_voxel_leaf"
+    )
+    map_filter_max_accumulated_points = LaunchConfiguration(
+        "map_filter_max_accumulated_points"
+    )
 
     inputs_launch = IncludeLaunchDescription(
         PythonLaunchDescriptionSource(
@@ -49,6 +71,23 @@ def generate_launch_description():
     #
     # DLIO uses /lidar_points directly because Jetson time is synchronized
     # before starting the Hesai driver. Do not use /lidar_points_synced here.
+    # PCD cannot store RViz-only state such as point size, alpha, camera view,
+    # or shader settings. The save services therefore keep an original PCD for
+    # algorithm use and generate a separate height-rainbow RGB PCD for viewing.
+    save_pcd_params = {
+        "save_pcd/disable_voxel_below": 0.001,
+        "save_pcd/save_original": True,
+        "save_pcd/save_colored": True,
+        "save_pcd/colored_suffix": "_colored",
+        "save_pcd/color_mode": "height_rainbow",
+        "save_pcd/use_auto_z_range": True,
+        "save_pcd/color_min_z": -0.5,
+        "save_pcd/color_max_z": 3.0,
+        "save_pcd/auto_z_percentile_low": 1.0,
+        "save_pcd/auto_z_percentile_high": 99.0,
+        "save_pcd/binary_compressed": True,
+    }
+
     dlio_odom_node = Node(
         package="direct_lidar_inertial_odometry",
         executable="dlio_odom_node",
@@ -74,12 +113,47 @@ def generate_launch_description():
         name="dlio_map_node",
         output="screen",
         condition=IfCondition(start_dlio),
-        parameters=[dlio_config_file, dlio_params_config],
+        parameters=[dlio_config_file, dlio_params_config, save_pcd_params],
         remappings=[
             ("keyframes", "/dlio/odom_node/pointcloud/keyframe"),
             ("map", "/map"),
             ("save_pcd", "/save_pcd"),
         ],
+    )
+
+    dlio_map_filter_node = Node(
+        package="go2_lio",
+        executable="dlio_map_filter_node",
+        name="dlio_map_filter_node",
+        output="screen",
+        condition=IfCondition(start_map_filter),
+        parameters=[{
+            "input_topic": "/map",
+            "output_topic": "/map_clean",
+            "save_service": "/save_map_clean_pcd",
+            "min_z": -0.2,
+            "max_z": 3,
+            "enable_xy_filter": map_filter_enable_xy,
+            "min_x": map_filter_min_x,
+            "max_x": map_filter_max_x,
+            "min_y": map_filter_min_y,
+            "max_y": map_filter_max_y,
+            "enable_robot_update_window": map_filter_enable_robot_update_window,
+            "robot_pose_topic": map_filter_robot_pose_topic,
+            "robot_update_radius": map_filter_robot_update_radius,
+            "robot_update_min_z": map_filter_robot_update_min_z,
+            "robot_update_max_z": map_filter_robot_update_max_z,
+            "preserve_accumulated_map": map_filter_preserve_accumulated_map,
+            "accumulated_voxel_leaf": map_filter_accumulated_voxel_leaf,
+            "max_accumulated_points": map_filter_max_accumulated_points,
+            "voxel_leaf": 0.08,
+            "enable_z_filter": True,
+            "enable_voxel_filter": True,
+            "enable_radius_filter": False,
+            "radius_search": 0.25,
+            "min_neighbors": 2,
+            **save_pcd_params,
+        }],
     )
 
     rviz_node = Node(
@@ -105,6 +179,50 @@ def generate_launch_description():
             default_value="true",
             description="Start DLIO odometry and mapping nodes.",
         ),
+        DeclareLaunchArgument(
+            "start_map_filter",
+            default_value="true",
+            description="Start /map -> /map_clean DLIO map cleanup node.",
+        ),
+        DeclareLaunchArgument(
+            "map_filter_enable_xy",
+            default_value="false",
+            description="Enable x/y range crop in the /map -> /map_clean filter.",
+        ),
+        DeclareLaunchArgument("map_filter_min_x", default_value="-100.0"),
+        DeclareLaunchArgument("map_filter_max_x", default_value="100.0"),
+        DeclareLaunchArgument("map_filter_min_y", default_value="-100.0"),
+        DeclareLaunchArgument("map_filter_max_y", default_value="100.0"),
+        DeclareLaunchArgument(
+            "map_filter_enable_robot_update_window",
+            default_value="true",
+            description=(
+                "Enable robot-centered local update window for accumulated /map_clean. "
+                "This limits only new updates, not final display history."
+            ),
+        ),
+        DeclareLaunchArgument(
+            "map_filter_robot_pose_topic",
+            default_value="/dlio/odom_node/odom",
+            description=(
+                "Odometry topic used as the robot-centered update window origin. "
+                "The node default is /dlio/odom; this wrapper uses the current DLIO odom topic."
+            ),
+        ),
+        DeclareLaunchArgument(
+            "map_filter_robot_update_radius",
+            default_value="5.0",
+            description="Radius around current robot pose allowed to add/update /map_clean.",
+        ),
+        DeclareLaunchArgument("map_filter_robot_update_min_z", default_value="-100.0"),
+        DeclareLaunchArgument("map_filter_robot_update_max_z", default_value="100.0"),
+        DeclareLaunchArgument(
+            "map_filter_preserve_accumulated_map",
+            default_value="true",
+            description="Keep historical /map_clean voxels after the robot leaves an area.",
+        ),
+        DeclareLaunchArgument("map_filter_accumulated_voxel_leaf", default_value="0.08"),
+        DeclareLaunchArgument("map_filter_max_accumulated_points", default_value="2000000"),
         DeclareLaunchArgument(
             "start_rviz",
             default_value="true",
@@ -137,5 +255,6 @@ def generate_launch_description():
         inputs_launch,
         dlio_odom_node,
         dlio_map_node,
+        dlio_map_filter_node,
         rviz_node,
     ])

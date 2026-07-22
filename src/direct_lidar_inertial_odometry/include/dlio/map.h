@@ -15,6 +15,7 @@
 // ROS
 #include "rclcpp/rclcpp.hpp"
 #include "direct_lidar_inertial_odometry/srv/save_pcd.hpp"
+#include "dlio/pointcloud_save_utils.hpp"
 #include <sensor_msgs/msg/point_cloud2.hpp>
 
 #include <mutex>
@@ -58,5 +59,6 @@ private:
   std::string odom_frame;
 
   double leaf_size_;
+  dlio::pcd_save::Options save_pcd_options_;
 
 };
